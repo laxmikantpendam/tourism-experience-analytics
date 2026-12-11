@@ -3,6 +3,8 @@
 Run locally:  streamlit run app.py
 Needs (in the same folder): clf_model.joblib, reg_model.joblib, bundle.joblib, dashboard_data.csv
 """
+import base64
+import re
 from pathlib import Path
 
 import joblib
@@ -16,6 +18,68 @@ MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
           'July', 'August', 'September', 'October', 'November', 'December']
 
 st.set_page_config(page_title='Tourism Experience Analytics', page_icon='🌴', layout='wide')
+
+# ---------------------------------------------------------------- look & feel
+IMG_DIR = BASE / 'images'
+PALETTE = ['#0F766E', '#F97316', '#14B8A6', '#FBBF24', '#0EA5E9', '#EF4444', '#8B5CF6']
+px.defaults.template = 'plotly_white'
+px.defaults.color_discrete_sequence = PALETTE
+
+TYPE_EMOJI = {
+    'Ancient Ruins': '🏺', 'Ballets': '🎭', 'Beaches': '🏖️', 'Caverns & Caves': '🕳️',
+    'Flea & Street Markets': '🛍️', 'Historic Sites': '🏰', 'History Museums': '🏛️',
+    'National Parks': '🌳', 'Nature & Wildlife Areas': '🐒', 'Neighborhoods': '🏘️',
+    'Points of Interest & Landmarks': '📍', 'Religious Sites': '🛕', 'Spas': '💆',
+    'Speciality Museums': '🖼️', 'Volcanos': '🌋', 'Water Parks': '🌊', 'Waterfalls': '💦',
+}
+
+
+def slug(name):
+    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+
+def find_image(stem):
+    """Return the path of images/<stem>.jpg|jpeg|png|webp if it exists, else None."""
+    for ext in ('jpg', 'jpeg', 'png', 'webp'):
+        p = IMG_DIR / f'{stem}.{ext}'
+        if p.exists():
+            return p
+    return None
+
+
+def hero_background():
+    p = find_image('hero')
+    if p is None:
+        return 'linear-gradient(120deg, #0F766E 0%, #14B8A6 45%, #F97316 100%)'
+    mime = 'image/png' if p.suffix == '.png' else 'image/jpeg'
+    b64 = base64.b64encode(p.read_bytes()).decode()
+    return ('linear-gradient(rgba(6,60,56,0.55), rgba(6,60,56,0.55)), '
+            f'url(data:{mime};base64,{b64}) center/cover')
+
+
+st.markdown(f"""
+<style>
+.stApp {{ background: linear-gradient(180deg, #F0FDFA 0%, #FFFFFF 40%); }}
+.hero {{ background: {hero_background()}; border-radius: 18px; padding: 42px 36px;
+        color: white; margin-bottom: 18px; box-shadow: 0 6px 20px rgba(15,118,110,.25); }}
+.hero h1 {{ color: white; margin: 0; font-size: 2.4rem; }}
+.hero p {{ margin: 6px 0 0; font-size: 1.05rem; opacity: .95; }}
+[data-testid="stMetric"] {{ background: white; border: 1px solid #CCFBF1; border-left: 6px solid #F97316;
+        border-radius: 12px; padding: 14px 16px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }}
+div.stButton > button {{ background: #0F766E; color: white; border: none; border-radius: 10px;
+        padding: 0.55rem 1.4rem; font-weight: 600; }}
+div.stButton > button:hover {{ background: #F97316; color: white; }}
+.stTabs [data-baseweb="tab"] {{ font-weight: 600; font-size: 1.05rem; }}
+.emoji {{ height: 120px; border-radius: 10px; display: flex; align-items: center;
+        justify-content: center; font-size: 3.2rem; background: linear-gradient(135deg, #CCFBF1, #FED7AA); }}
+.card-title {{ margin: 10px 0 4px; font-size: 1.02rem; font-weight: 700; color: #134E4A; }}
+.tag {{ display: inline-block; background: #CCFBF1; color: #0F766E; border-radius: 20px;
+        padding: 2px 10px; font-size: .75rem; margin: 2px 6px 0 0; }}
+.score {{ margin-top: 8px; font-weight: 700; color: #F97316; }}
+[data-testid="stVerticalBlockBorderWrapper"] {{ border-radius: 14px; background: white;
+        box-shadow: 0 3px 10px rgba(0,0,0,.06); }}
+</style>
+""", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- loading
@@ -73,9 +137,38 @@ def recommend_for_user(user_id, top_n=5, w_cf=0.6):
     return out.reset_index(drop=True)
 
 
+def render_cards(recs, score_label, score_col):
+    """Show recommendations as photo cards (falls back to an emoji tile when no image exists)."""
+    cols = st.columns(len(recs))
+    for col, (_, r) in zip(cols, recs.iterrows()):
+        with col, st.container(border=True):
+            img = find_image(slug(r['Attraction']))
+            if img is not None:
+                st.image(str(img), width='stretch')
+            else:
+                st.markdown(f'<div class="emoji">{TYPE_EMOJI.get(r["AttractionType"], "📍")}</div>',
+                            unsafe_allow_html=True)
+            st.markdown(f'<div class="card-title">{r["Attraction"]}</div>'
+                        f'<span class="tag">{r["AttractionType"]}</span>'
+                        f'<span class="tag">{r["AttractionCity"]}</span>'
+                        f'<div class="score">⭐ {score_label}: {r[score_col]}</div>',
+                        unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.header('About this app')
+    st.write('Predicts how a traveller is likely to visit (Business, Couples, Family, Friends or Solo), '
+             'estimates the rating they would give, and recommends attractions.')
+    st.write('Built with Python, scikit-learn and Streamlit.')
+    st.markdown('[View code on GitHub](https://github.com/laxmikantpendam/tourism-experience-analytics)')
+    st.caption('Labmentix project: Tourism Experience Analytics')
+
 # ---------------------------------------------------------------- layout
-st.title('🌴 Tourism Experience Analytics')
-st.caption('Visit-mode prediction, rating prediction and personalised attraction recommendations (Bali, Malang, Yogyakarta).')
+st.markdown(
+    '<div class="hero"><h1>🌴 Tourism Experience Analytics</h1>'
+    '<p>Visit-mode prediction, rating prediction and personalised attraction recommendations '
+    'for Bali, Malang and Yogyakarta.</p></div>', unsafe_allow_html=True)
 
 tab1, tab2, tab3 = st.tabs(['Predict & Recommend', 'Existing User', 'Dashboard'])
 
@@ -129,7 +222,7 @@ with tab1:
         st.plotly_chart(fig, width='stretch')
 
         st.subheader(f'Top attractions for {mode_used} travellers from {continent}')
-        st.dataframe(recommend_for_segment(continent, mode_used), width='stretch', hide_index=True)
+        render_cards(recommend_for_segment(continent, mode_used), 'Avg rating', 'AvgRating')
 
 # ---------------------------------------------------------------- tab 2
 with tab2:
@@ -144,7 +237,7 @@ with tab2:
             st.subheader('Visit history')
             st.dataframe(hist, width='stretch', hide_index=True)
             st.subheader('Recommended next attractions')
-            st.dataframe(recs, width='stretch', hide_index=True)
+            render_cards(recs, 'Predicted rating', 'PredictedRating')
 
 # ---------------------------------------------------------------- tab 3
 with tab3:

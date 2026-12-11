@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from PIL import Image
 
 BASE = Path(__file__).parent
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
@@ -38,13 +39,46 @@ def slug(name):
     return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
 
 
+# Photo file names as downloaded from Pexels (attraction slug -> file inside the images folder)
+IMAGE_FILES = {
+    'sacred-monkey-forest-sanctuary': 'pexels-alshreef-32882573.jpg',
+    'waterbom-bali': 'pexels-efrem-efre-2786187-17481564.jpg',
+    'tegalalang-rice-terrace': 'pexels-efrem-efre-2786187-38578757.jpg',
+    'uluwatu-temple': 'pexels-helen1-20411465.jpg',
+    'tanah-lot-temple': 'pexels-jasinto-shabani-1609538378-40367358.jpg',
+    'sanur-beach': 'pexels-shubham-jana-10955697-15347824.jpg',
+    'seminyak-beach': 'pexels-vishpix-25583865.jpg',
+}
+
+
 def find_image(stem):
-    """Return the path of images/<stem>.jpg|jpeg|png|webp if it exists, else None."""
+    """Return the photo for a slug (via IMAGE_FILES, or images/<slug>.jpg|png|webp), else None."""
+    if stem in IMAGE_FILES and (IMG_DIR / IMAGE_FILES[stem]).exists():
+        return IMG_DIR / IMAGE_FILES[stem]
     for ext in ('jpg', 'jpeg', 'png', 'webp'):
         p = IMG_DIR / f'{stem}.{ext}'
         if p.exists():
             return p
     return None
+
+
+@st.cache_data(show_spinner=False)
+def load_card_image(path_str, max_w=800):
+    """Centre-crop to 4:3 and shrink, so large photos load fast and all cards look the same."""
+    im = Image.open(path_str).convert('RGB')
+    w, h = im.size
+    target = 4 / 3
+    if w / h > target:
+        new_w = int(h * target)
+        left = (w - new_w) // 2
+        im = im.crop((left, 0, left + new_w, h))
+    else:
+        new_h = int(w / target)
+        top = (h - new_h) // 2
+        im = im.crop((0, top, w, top + new_h))
+    if im.width > max_w:
+        im = im.resize((max_w, int(max_w * 3 / 4)))
+    return im
 
 
 def hero_background():
@@ -144,7 +178,7 @@ def render_cards(recs, score_label, score_col):
         with col, st.container(border=True):
             img = find_image(slug(r['Attraction']))
             if img is not None:
-                st.image(str(img), width='stretch')
+                st.image(load_card_image(str(img)), width='stretch')
             else:
                 st.markdown(f'<div class="emoji">{TYPE_EMOJI.get(r["AttractionType"], "📍")}</div>',
                             unsafe_allow_html=True)
